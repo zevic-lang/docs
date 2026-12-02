@@ -1129,6 +1129,26 @@ let t: I64 = unsafe { Total(p, 3) }
 - An `unsafe fn` cannot be used as a value (`let f = Danger`), because the call would then be unchecked.
 - A method of an `interface` cannot be `unsafe`, and a method that is `unsafe` does not satisfy an interface method: a value of the interface could be called outside `unsafe`.
 
+### Inline assembly (`Unsafe.Asm`)
+
+`Unsafe.Asm<T>(code, constraints, args...)` puts machine instructions into a function (proposal 0019). It is for what no other construct can do: `cli`, `hlt`, `in` and `out`, reading a control register, a system call. It can only be used inside `unsafe`.
+
+```
+unsafe {
+    Unsafe.Asm<Unit>("cli", "")                                   // no result
+    let cr3: U64 = Unsafe.Asm<U64>("mov $0, cr3", "=r")           // a result
+    let v: U8 = Unsafe.Asm<U8>("in al, dx", "={al},{dx}", port)   // an operand, and a result in a fixed register
+}
+```
+
+- `T` is `Unit`, a number or a pointer. `code` and `constraints` are string literals (no `${...}`). The operands are numbers or pointers.
+- The code and the constraints are those of LLVM: the operands are written `$0`, `$1`, … (outputs first, then the arguments in order), a `$` itself is `$$`, and several instructions are separated by a newline (`\n`) or `;`. The constraints are a list separated by commas: `=r` is an output in any register, `r` an input, `{rax}` a named register, `0` the same register as operand 0, `i` a constant, `m` memory, `~{rcx}` a register the code changes. (This is the language of `llvm::InlineAsm`; the LLVM reference calls it "Inline Assembler Expressions".)
+- On x86 the code is written in **Intel syntax**; on every other processor the syntax of that processor's assembler. The code is for one processor: use `--target`, and keep a function per architecture (a kernel has one anyway).
+- The compiler always adds the memory and (on x86) the flags and the direction flag to the registers that the code may change, and the code is never removed or moved (`sideeffect`). So there is no need to write them, and `Unsafe.Asm` is also a compiler barrier.
+- A label must be different in every place where the function is inlined: write it with the unique number of the call, `L${:uid}:` and `jnz L${:uid}` (in a Zevic string the `$` of `${` is written `\${`). The numeric labels `1:`/`1b` work only in the AT&T syntax, so not on x86.
+- A mistake in the code (a wrong instruction, a wrong constraint) is found by LLVM when the object is written, and the error comes from the assembler, not from Zevic.
+- It does not work in a program for WebAssembly.
+
 ### Freestanding programs (no OS)
 
 `zevic --freestanding` compiles a program that does not use the runtime or the garbage collector, so that it can run without an operating system (a kernel, firmware, a boot loader).
@@ -1146,7 +1166,7 @@ zevic --freestanding --target riscv64-unknown-elf -T linker.ld --entry _start ke
 
 #### WebAssembly
 
-`zevic --target wasm32 calc.zev -o calc.wasm` (proposal 0017) builds a WebAssembly module. The target implies `--freestanding`. The module is linked with `wasm-ld` without a start function; every function written with `export "C"` is exported by its name, and so is the memory. `CLong` is 4 bytes. `zevic_panic` must be defined (see above). `zevpm build --target wasm32` writes `build/wasm32/<Name>.wasm`. Strings, arrays, classes and closures need the runtime and do not work yet.
+`zevic --target wasm32 prog.zev -o prog.wasm` (proposals 0017 and 0018) builds a WebAssembly module with the runtime (no C library) and our own collector. A program with `module Main` exports `main`; a module without `Main` is a library. Every `export "C"` function and the memory are exported. The host gives the module the imports `zevic.write`, `zevic.exit`, `zevic.time_ns` and `math.*`. The collector runs between two calls from the host: the host calls the exported `zevic_gc_collect()`. What needs an operating system (files, sockets, processes, threads) is a link error. `CLong` is 4 bytes. `--freestanding --target wasm32` builds a bare module (no runtime). `zevpm build --target wasm32` writes `build/wasm32/<Name>.wasm`.
 
 ### `zevic bind`: a module from a C header
 
