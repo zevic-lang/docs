@@ -101,7 +101,7 @@ They cannot be used as identifiers. They are all in lower case; only `Self` is c
 | Declarations | `module` `import` `as` `fn` `let` `mut` |
 | Types | `class` `struct` `enum` `interface` `static` `Self` |
 | C interop | `extern` `export` |
-| Control | `if` `else` `while` `loop` `for` `in` `match` `return` `break` `continue` `defer` |
+| Control | `if` `else` `while` `loop` `for` `in` `is` `match` `return` `break` `continue` `defer` |
 | Asynchronous | `async` `await` |
 | Values | `true` `false` `this` |
 
@@ -349,7 +349,7 @@ ws.Push("b")                // error: the content of a let cannot be changed
 - Function parameters are like `let` and cannot be changed. To change one, add `mut` (`fn Add(mut a: Array<I32>)`). Only a `mut` variable can be passed to a `mut` parameter.
 - Value types such as `struct` are copied, so this rule matters for reference types (`class`, `Array`, `Map` and `StringBuilder`).
 - At the top level of a module, only `let` (constants) can be written. `mut` cannot (global mutable state is forbidden).
-- Declaring the same name twice in the same scope is an error. Whether an inner scope may declare the same name as an outer one (shadowing) is undecided.
+- Declaring the same name twice in the same scope is an error. So is declaring a name that a variable of an outer scope of the same function already has (shadowing is not allowed): a `let`, a `for` variable, a pattern variable and the parameters of a lambda all count. Use another name. The one exception is a smart cast (`if (x is T)` makes `x` a `T` inside), which is the same variable. `_` can be used again and again.
 
 ### Blocks and expressions
 
@@ -992,7 +992,7 @@ class Error {
     mut Cause: Option<Error>
 }
 
-enum ErrorKind { NotFound, Invalid, Permission, Io, Parse, Timeout, Other }
+enum ErrorKind { NotFound, Invalid, InvalidFormat, OutOfRange, Permission, Io, Parse, Timeout, Other }
 ```
 
 | Method | Meaning |
@@ -1004,6 +1004,8 @@ enum ErrorKind { NotFound, Invalid, Permission, Io, Parse, Timeout, Other }
 | `o.OkOr(e)` | turn an `Option` into a `Result` (`Err(e)` for `None`) |
 | `r.Unwrap()` / `r.UnwrapOr(d)` | Panic on `Err` / a default value |
 - `ErrorKind` is only a classification; detailed information goes in the message.
+- What each kind means, for the standard library and for programs that follow it: `NotFound` (a file, a key or a name is not there), `Invalid` (the value of an argument is not acceptable: empty, not allowed), `InvalidFormat` (the text or data could be read, but its structure or content is not what was expected: a schema violation, a missing required item), `OutOfRange` (a number does not fit the type or the range), `Permission`, `Io` (the system failed to read or write), `Parse` (the text cannot be read: wrong syntax or number format), `Timeout`, `Other`.
+- `ErrorKind` is an **open** enum: a minor release may add a kind. So a `match` on an `ErrorKind` must have a `_` arm (or a name) for the other kinds, and the compiler says so if it does not. The other enums of the standard library are closed.
 - Your own types cannot be put in an `Error`. When the classification is not enough, use `Other` and tell them apart by the message.
 - `ToString()` prints `kind: message`, followed by `caused by: ...` if there is a cause.
 
