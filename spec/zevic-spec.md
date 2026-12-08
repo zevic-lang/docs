@@ -174,7 +174,7 @@ b'a'    b'\n'    b'\xFF'      // a U8 byte (ASCII and \xNN)
 ```
 
 - The usable `\` escapes are `\n` `\r` `\t` `\\` `\"` `\'` `\0` `\$` `\u{...}`, and `\xNN` (only 00 to 7F; a string is always valid UTF-8).
-- A string may be written inside an interpolation `${expression}` (`"a ${f("b")} c"`). Interpolation takes no format specifier (use `Printf` for digits).
+- A string may be written inside an interpolation `${expression}` (`"a ${f("b")} c"`). A format can follow a `:` in it: `${x:8.2}`, `${n:05}`, `${flags:08b}`, `${name:-10}`. It is the format of `Printf` without the `%` (flags, a width, a precision, and a letter that can be left out: `d`, `x`, `X`, `o`, `b`, `f`, `e`, `g`, `s`, `c`, `t` or `v`); `${x:5.2}` is the same as `Text.Format("%5.2v", x)`. Without a letter, the notation fits the type (`d` for an integer, `s` for a `String`, `c` for a `Char`, `t` for a `Bool`, `g` for a decimal number, and `f` if the format has a precision). The `:` is the last one outside the brackets and strings of the expression, and what follows it must be such a format; a value that is formatted must be an integer, a decimal number, a `String`, a `Char` or a `Bool`. Without a `:`, `${x}` calls `x.ToString()` as before.
 - A newline cannot be written inside the quotes (to find a forgotten closing quote early).
 
 **Multi-line strings and raw strings**
@@ -611,6 +611,7 @@ fn Greet(name: String) {                 // only when the return value is Unit, 
 }
 
 fn Main() -> Unit { ... }                // it may be written too
+fn Main() -> Result<Unit, Error> { ... } // an error ends the program with exit code 1
 ```
 
 - The last expression of the body is the return value. To leave in the middle, write `return value` (just `return` for `Unit`).
@@ -933,9 +934,9 @@ Anything else (`Console`, `Math`, `Fs` and so on) needs an `import`.
 ### The entry point
 
 - An executable (`kind = "bin"`) starts at the public function `Main` of `module Main`. There must be **exactly one**.
-- Only two forms are allowed: `fn Main()` and `fn Main(args: Array<String>)`.
+- The parameters are none or `args: Array<String>`. The result is nothing (`Unit`) or `Result<Unit, Error>`: the four forms are all that are allowed.
 - `args` are the command-line arguments. The program name is not included (`args[0]` is the first argument).
-- The exit code is returned with `Env.Exit(code)` (needs `import Zevic.Env`). A form where `Main` returns a `Result` is not included for now.
+- The exit code is returned with `Env.Exit(code)` (needs `import Zevic.Env`). If `Main` returns a `Result<Unit, Error>` and it is an `Err`, the program writes `error: ` and the message to the standard error and ends with exit code 1, so `?` can be used in `Main`. A `Result` of another type is an error.
 - A library (`kind = "lib"`) has no `module Main`.
 
 ### Search rules
@@ -1032,7 +1033,8 @@ Assert(x > 0, "x must be positive")
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | `Main` returned normally |
+| 0 | `Main` returned normally (or `Ok(())`) |
+| 1 | `Main` returned an `Err` |
 | 101 | `Panic` |
 | any | `Env.Exit(code)` |
 
@@ -1436,6 +1438,19 @@ myapp/
 
 The first things to implement are Core, Array, Map, Console and C. Names start with `Zevic.`, as in `Zevic.Core`. The types of Core and the prelude can be used without `import`.
 
+### Naming rules of the standard library
+
+The standard library follows these rules, and a new module is expected to.
+
+- **Counting**: `Len` is the number of elements (`Array`, `Map`, `String`, a cache); `Count` is the number of elements that have some property (the set bits of a `Bitset`, the matches of `Text.Count`); `Capacity` is how many it can hold; `Size` is a number of bytes (`Fs.Size`).
+- **Asking**: `Contains` asks about a value or a key in a collection (`Array`, `Map`, `Set`, `Bitset`); `Has` asks about a named item of a configuration (`Config.Has`, `Ini.HasSection`); `IsX` is a question about the value itself (`IsEmpty`, `IsFile`).
+- **Changing and not changing**: a method with `mut` changes the value (`Sort`, `Reverse`, `Push`); the functions that return a new value have the form of an adjective or a noun (`Sorted`, `Reversed`, `Slice`). A function of a module such as `Text.Reverse` never changes its argument.
+- **To text**: `Stringify` writes data in a format for programs (`Json`, `Toml`, `Yaml`, `Csv`); `Render` lays out something for people (`Table`, `Template`, `Pretty`, `Metrics`); `Format` fills a template (`Text.Format`); `ToString` is the plain text of one value.
+- **From text**: `Parse` reads a format for programs; `Convert.StringToI64` and its relatives read one number.
+- **Reading and writing**: a pair of names has the same stem: `ReadAll`/`WriteAll` (a whole `String`), `ReadBytes`/`WriteBytes`, `ReadLines`/`WriteLines`.
+- **Adding**: `Push` (the end of an `Array`), `Set` (a key of a `Map`), `Add` (to a set or a table), `Put` (to a cache, which may drop an old entry), `Append` (to the end of a file or a builder).
+- **Errors**: see `ErrorKind` in Core for which kind to return. The message says where first and what is wrong after a colon: a position (`3:7: expected a number`), a path (`user.tags[2]: is missing`), or the thing that is wrong (`number "abc": found a character that is not a digit`, `uuid "x": not hexadecimal`). Messages may be improved in any release; programs should test the kind, not the text.
+
 ### Core
 
 ```
@@ -1570,7 +1585,7 @@ Prompt(msg: String) -> Option<String>   // show the message, then ReadLine
   | `%s` | `String` | the text |
   | `%c` | `Char` | the character |
   | `%t` | `Bool` | `true` or `false` |
-  | `%v` | integer, decimal number, `String`, `Char`, `Bool` | the notation that fits the type (`%d`, `%g`, `%s`, `%c`, `%t`) |
+  | `%v` | integer, decimal number, `String`, `Char`, `Bool` | the notation that fits the type (`%d`, `%g` or `%f` with a precision, `%s`, `%c`, `%t`) |
   | `%%` | | `%` |
 
   Flags (`-` `+` space `0` `#`), a width and a precision go between `%` and the letter, as in C. `#` adds `0x`, `0` or `0b` before a non-zero number. A precision is the least number of digits (integers) or the number of decimals (`%f`), or the longest text (`%s`). `%d` accepts every width of integer (decided from the type).
@@ -1666,7 +1681,7 @@ All pure Zevic, no C code. Each module is in `stdlib/Zevic/<Name>/<Name>.zev`.
 | Module | Role |
 | --- | --- |
 | `Zevic.Bits` | counting, rotating and swapping bits and bytes, powers of two, alignment (`CountOnes`, `RotateLeft`, `SwapBytes32`, `AlignUp`, ...). Positions and counts are `I32`. |
-| `Zevic.Bitset` | a set of small whole numbers in 64-bit words (`Set`, `Contains`, `Count`, `Next`, `Union`, ...) |
+| `Zevic.Bitset` | a set of small whole numbers in 64-bit words (`Set`, `Contains`, `Count`, `Capacity`, `Next`, `Union`, ...) |
 | `Zevic.Deque` | a double-ended queue in a ring buffer (`PushFront`, `PushBack`, `PopFront`, `PopBack`) |
 | `Zevic.Heap` | a priority queue; `Pop` gives the smallest by `Compare` |
 | `Zevic.Lru` | a cache that drops the least recently used entry |
@@ -1692,7 +1707,7 @@ All pure Zevic, no C code.
 
 | Module | Role |
 | --- | --- |
-| `Zevic.Seq` | more array functions: `Window`, `Pairwise`, `Flatten`, `Interleave`, `Rotate`, `Product`, `Combinations`, `Permutations`, `PowerSet`, `Transpose`, `Scan`, `Frequencies`, `Dedup`, `RunLengths`, `RangeStep`, `Sum`, ... |
+| `Zevic.Seq` | more array functions: `Window`, `Pairwise`, `Flatten`, `Interleave`, `Rotate`, `Product`, `Combinations`, `Permutations`, `PowerSet`, `Transpose`, `Scan`, `Frequencies`, `Dedup`, `RunLengths`, `RangeStep`, `Sum`, `Multiply`, ... |
 | `Zevic.Fmt` | numbers and text for people: `Bytes` (`1.5 KiB`), `Thousands`, `Ordinal`, `Plural`, `Percent`, `Ago`, `ListJoin`, `Roman`, `Wrap`, `Indent`, `Dedent` |
 | `Zevic.Cache` | a cache whose entries expire (time to live per entry, `GetOrCompute`, `Purge`); the clock can be replaced for tests |
 | `Zevic.Retry` | try again with a growing delay: `Policy`, `Run`, `RunWith` (own wait function, `ShouldRetry`) |
@@ -2104,7 +2119,6 @@ To grow the language over a long time, it is run as a GitHub organization. The n
 | Generic constraints | To be added in implementation stage 5. The policy is not to provide `where`. |
 | A `Main` that returns a `Result` | Not allowed for now. To be reconsidered when needed. |
 | Reading and writing through pointers | The syntax `*p`. For now pointers are only passed. |
-| Formats in string interpolation | Whether to add format specifiers such as `"${x:5.2}"` |
 
 ### Future considerations (not included now)
 
