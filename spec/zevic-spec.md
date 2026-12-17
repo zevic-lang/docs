@@ -893,7 +893,7 @@ fn Main(args: Array<String>) {
 
 ### module
 
-- The name is PascalCase separated by `.` (`MyApp.Util.Math`). Every part starts with a capital letter.
+- The name is PascalCase separated by `.` (`MyApp.Util.Math`). The first part starts with a capital letter. A later part may start with a lowercase letter (`MyApp.Server.internal`); such a module is private and can be imported only from its parent module and the modules below it. zevdoc does not document it.
 - Several files that declare a `module` of the same name form one module.
 - The module name matches the directory structure in the package (`src/Util/Math.zev` is `MyApp.Util.Math`). Only the `src/Main.zev` of an executable is `module Main`.
 - The standard library starts with `Zevic.` (`Zevic.Console`, `Zevic.Fs`). `Zevic` is reserved and cannot be used for the name of a user's package.
@@ -919,6 +919,7 @@ fn Main(args: Array<String>) {
 - It applies to all of functions, types, fields, methods and `static` fields.
 - Even when a type is public, its lower-case fields are not visible from outside.
 - There are no keywords such as `private`.
+- **Modules too.** A module name whose segment (after the first) starts with a lower-case letter is private to its parent: `Server.internal` can be imported only by `Server` and the modules below it (`Server.Net`, `Server.internal.x`). From anywhere else, `import Server.internal` is an error. This is like `internal` in Go; use it for the parts of a package that other packages must not depend on.
 
 ### The prelude
 
